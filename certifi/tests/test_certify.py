@@ -27,6 +27,22 @@ GLOBALTRUST_ROOTS = {
         "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
 }
 
+# The "emSign ECC Root CA - G3" root certificate was removed; certificates
+# chaining to it must not be trusted (CVE-2026-144304). The other emSign
+# roots (G1, C1 and C3) are unaffected and remain trusted.
+EMSIGN_REMOVED_ROOTS = {
+    "emSign ECC Root CA - G3":
+        "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b",
+}
+EMSIGN_RETAINED_ROOTS = {
+    "emSign Root CA - G1":
+        "40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367",
+    "emSign Root CA - C1":
+        "125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f",
+    "emSign ECC Root CA - C3":
+        "bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3",
+}
+
 
 class TestCertifi(unittest.TestCase):
     def test_cabundle_exists(self) -> None:
@@ -97,3 +113,39 @@ class TestCertifi(unittest.TestCase):
             assert fingerprint not in fingerprints
             assert common_name not in common_names
         assert "e-commerce monitoring GmbH" not in organizations
+
+    def test_emsign_ecc_g3_root_not_in_bundle(self) -> None:
+        content = certifi.contents()
+        for label in EMSIGN_REMOVED_ROOTS:
+            assert label not in content
+            assert '# Label: "%s"' % label not in content
+
+    def test_emsign_ecc_g3_root_not_trusted(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        fingerprints = {
+            hashlib.sha256(der).hexdigest()
+            for der in context.get_ca_certs(binary_form=True)
+        }
+        common_names = {
+            value
+            for cert in context.get_ca_certs()
+            for rdn in cert["subject"]
+            for key, value in rdn
+            if key == "commonName"
+        }
+        # The bundle loaded, so the absence checks below are meaningful.
+        assert len(fingerprints) > 100
+        for common_name, fingerprint in EMSIGN_REMOVED_ROOTS.items():
+            assert fingerprint not in fingerprints
+            assert common_name not in common_names
+
+    def test_unaffected_emsign_roots_still_trusted(self) -> None:
+        content = certifi.contents()
+        context = ssl.create_default_context(cafile=certifi.where())
+        fingerprints = {
+            hashlib.sha256(der).hexdigest()
+            for der in context.get_ca_certs(binary_form=True)
+        }
+        for label, fingerprint in EMSIGN_RETAINED_ROOTS.items():
+            assert '# Label: "%s"' % label in content
+            assert fingerprint in fingerprints
