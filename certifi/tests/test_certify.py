@@ -18,6 +18,15 @@ E_TUGRA_ROOTS = {
         "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13",
 }
 
+# The GLOBALTRUST root certificate was removed following the discovery of
+# long-running and unresolved compliance issues; certificates chaining to it
+# must not be trusted (CVE-2024-39689).
+# See https://github.com/certifi/python-certifi/security/advisories/GHSA-248v-346w-9cwc
+GLOBALTRUST_ROOTS = {
+    "GLOBALTRUST 2020":
+        "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
+}
+
 
 class TestCertifi(unittest.TestCase):
     def test_cabundle_exists(self) -> None:
@@ -55,3 +64,36 @@ class TestCertifi(unittest.TestCase):
         for common_name, fingerprint in E_TUGRA_ROOTS.items():
             assert common_name not in common_names
             assert fingerprint not in fingerprints
+
+    def test_globaltrust_roots_not_in_bundle(self) -> None:
+        content = certifi.contents()
+        assert "GLOBALTRUST" not in content
+        for label in GLOBALTRUST_ROOTS:
+            assert '# Label: "%s"' % label not in content
+
+    def test_globaltrust_roots_not_trusted(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        fingerprints = {
+            hashlib.sha256(der).hexdigest()
+            for der in context.get_ca_certs(binary_form=True)
+        }
+        common_names = {
+            value
+            for cert in context.get_ca_certs()
+            for rdn in cert["subject"]
+            for key, value in rdn
+            if key == "commonName"
+        }
+        organizations = {
+            value
+            for cert in context.get_ca_certs()
+            for rdn in cert["subject"]
+            for key, value in rdn
+            if key == "organizationName"
+        }
+        # The bundle loaded, so the absence checks below are meaningful.
+        assert len(fingerprints) > 100
+        for common_name, fingerprint in GLOBALTRUST_ROOTS.items():
+            assert fingerprint not in fingerprints
+            assert common_name not in common_names
+        assert "e-commerce monitoring GmbH" not in organizations
